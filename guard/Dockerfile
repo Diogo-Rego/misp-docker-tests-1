@@ -17,7 +17,15 @@ RUN mkdir /wheels
 
 WORKDIR /srv/misp-guard
 
-RUN <<-EOF
+RUN --mount=type=secret,id=github_token <<-EOF
+    set -e
+    if [ -s /run/secrets/github_token ]; then
+        GITHUB_TOKEN=$(cat /run/secrets/github_token)
+        AUTH_HEADER=$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+        export GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH_HEADER}"
+    fi
     if [ -n "${GUARD_COMMIT}" ]; then
         git clone https://github.com/MISP/misp-guard.git . && git checkout "${GUARD_COMMIT}"
     else
@@ -26,8 +34,13 @@ RUN <<-EOF
 EOF
 
 WORKDIR /srv/misp-guard/src
-RUN pip wheel -r requirements.txt --no-cache-dir -w /wheels/
-
+# install uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# lock requirements and ignore the pinning of tornado
+RUN echo "tornado" > overrides.txt
+RUN uv pip compile requirements.txt --override overrides.txt -o locked.txt
+# install as usual
+RUN pip wheel -r locked.txt --no-deps --no-cache-dir -w /wheels/
 
 
 FROM "${DOCKER_HUB_PROXY}python:3.14-slim-trixie"
@@ -41,7 +54,7 @@ RUN <<-EOF
 EOF
 
 RUN --mount=type=bind,from=python-build,source=/wheels,target=/wheels \
-    pip install --no-cache-dir /wheels/*.whl
+    pip install --no-cache-dir --no-deps --no-index /wheels/*.whl
 
 # Installation is complete. Keep pip and its vendored dependencies out of the
 # runtime, including the bundled wheel that could reinstall them via ensurepip.
