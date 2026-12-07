@@ -38,3 +38,17 @@ jobs:
           scanners: "misconfig,secret"
           trivy-config: ".trivy.yaml"
           exit-code: "1"
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run ShellCheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
+          fi
+          make shellcheck
