@@ -5,8 +5,10 @@ source /utilities.sh
 
 # We now use envsubst for safe variable substitution with pseudo-json objects for env var enforcement
 # envsubst won't evaluate anything like $() or conditional variable expansion so lets do that here
-export PYTHON_BIN="$(which python3)"
-export GPG_BINARY="$(which gpg)"
+PYTHON_BIN="$(which python3)"
+GPG_BINARY="$(which gpg)"
+export PYTHON_BIN
+export GPG_BINARY
 export SETTING_CONTACT="${MISP_CONTACT}"
 export SETTING_EMAIL="${MISP_EMAIL}"
 # Default kept here (rather than only in minimum_config.defaults.json) so
@@ -71,7 +73,7 @@ GPGEOF
 
     if [ ! -f ${GPG_ASC} ]; then
         echo "... exporting GPG key"
-        gpg --homedir ${GPG_DIR} --export --armor ${MISP_EMAIL} > ${GPG_ASC}
+        gpg --homedir "${GPG_DIR}" --export --armor "${MISP_EMAIL}" > "${GPG_ASC}"
 
         # misp looks for hardcoded webroot path to show link in footer template
         ln -s ${GPG_ASC} /var/www/MISP/app/webroot/gpg.asc
@@ -204,7 +206,7 @@ set_up_apachesecureauth() {
     fi
 
 
-    if [ ! -z "$APACHESECUREAUTH_LDAP_OLD_VAR_DETECT" ]; then
+    if [ -n "$APACHESECUREAUTH_LDAP_OLD_VAR_DETECT" ]; then
         echo "WARNING: old variables used for APACHESECUREAUTH bloc in env file. Switch to the new naming convention."
     fi
 
@@ -494,13 +496,13 @@ init_user() {
 
     echo "UPDATE $MYSQL_DATABASE.users SET email = \"${ADMIN_EMAIL}\" WHERE id = 1;" | ${MYSQL_CMD}
 
-    if [ ! -z "$ADMIN_ORG" ]; then
+    if [ -n "$ADMIN_ORG" ]; then
         echo "... setting admin org to '${ADMIN_ORG}'"
         echo "UPDATE $MYSQL_DATABASE.organisations SET name = \"${ADMIN_ORG}\" where id = 1;" | ${MYSQL_CMD}
         /var/www/MISP/app/Console/cake Admin setSetting -q "MISP.org" "${ADMIN_ORG}"
     fi
 
-    if [ ! -z "$ADMIN_ORG_UUID" ]; then
+    if [ -n "$ADMIN_ORG_UUID" ]; then
         echo "... setting admin org uuid to '${ADMIN_ORG_UUID}'"
         echo "UPDATE $MYSQL_DATABASE.organisations SET uuid = \"${ADMIN_ORG_UUID}\" where id = 1;" | ${MYSQL_CMD}
     fi
@@ -539,7 +541,7 @@ init_user() {
         fi
     fi
 
-    if [ ! -z "$ADMIN_PASSWORD" ]; then
+    if [ -n "$ADMIN_PASSWORD" ]; then
         if [ "$DISABLE_PRINTING_PLAINTEXT_CREDENTIALS" == "true" ]; then
             echo "... setting admin password from environment variable"
         else
@@ -562,8 +564,9 @@ apply_critical_fixes() {
     init_settings "critical"
 
     # Kludge for handling Security.auth array.  Unrecognised by tools like cake admin setsetting.
-    local config_json=$(echo '<?php require_once "/var/www/MISP/app/Config/config.php"; echo json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>'|/usr/bin/php)
-    if $(echo $config_json |jq -e 'getpath(("Security.auth" | split("."))) == null'); then
+    local config_json
+    config_json=$(echo '<?php require_once "/var/www/MISP/app/Config/config.php"; echo json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>'|/usr/bin/php)
+    if echo "$config_json" | jq -e 'getpath(("Security.auth" | split("."))) == null' > /dev/null; then
         echo "Updating unset critical setting 'Security.auth' to 'Array()'..."
         php /var/www/MISP/tests/modify_config.php modify "{
             \"Security\": {
@@ -601,7 +604,7 @@ apply_storage_settings() {
 update_components() {
     UPDATE_CMD=(/var/www/MISP/app/Console/cake)
     RUN_IN_BACKGROUND=false
-    if [ ! -z "${DB_ALREADY_INITIALISED}" ]; then
+    if [ -n "${DB_ALREADY_INITIALISED}" ]; then
         if [[ "$ENABLE_BACKGROUND_UPDATES" = "true" ]]; then
             echo "... updates will run in the background"
             RUN_IN_BACKGROUND=true
@@ -674,7 +677,7 @@ create_sync_servers() {
         return
     fi
 
-    SPLITTED_SYNCSERVERS=$(echo $SYNCSERVERS | tr ',' '\n')
+    SPLITTED_SYNCSERVERS=$(echo "$SYNCSERVERS" | tr ',' '\n')
     for ID in $SPLITTED_SYNCSERVERS; do
         DATA="SYNCSERVERS_${ID}_DATA"
 
@@ -687,7 +690,7 @@ create_sync_servers() {
 
         # Skip sync server if we can
         echo "... searching sync server ${NAME}"
-        SERVER_ID=$(get_server ${BASE_URL} ${ADMIN_KEY} ${NAME})
+        SERVER_ID=$(get_server "${BASE_URL}" "${ADMIN_KEY}" "${NAME}")
         if [[ -n "$SERVER_ID" ]]; then
             echo "... found existing sync server ${NAME} with id ${SERVER_ID}"
             continue
@@ -702,18 +705,18 @@ create_sync_servers() {
 
         # Get remote organization
         echo "... searching remote organization ${UUID}"
-        ORG_ID=$(get_organization ${BASE_URL} ${ADMIN_KEY} ${UUID})
+        ORG_ID=$(get_organization "${BASE_URL}" "${ADMIN_KEY}" "${UUID}")
         if [[ -z "$ORG_ID" ]]; then
             # Add remote organization if missing
             echo "... adding missing organization ${UUID}"
-            add_organization ${BASE_URL} ${ADMIN_KEY} ${NAME} false ${UUID} > /dev/null
-            ORG_ID=$(get_organization ${BASE_URL} ${ADMIN_KEY} ${UUID})
+            add_organization "${BASE_URL}" "${ADMIN_KEY}" "${NAME}" false "${UUID}" > /dev/null
+            ORG_ID=$(get_organization "${BASE_URL}" "${ADMIN_KEY}" "${UUID}")
         fi
 
         # Add sync server
         echo "... adding new sync server ${NAME} with organization id ${ORG_ID}"
-        JSON_DATA=$(echo "${!DATA}" | jq --arg org_id ${ORG_ID} 'del(.remote_org_uuid) | . + {remote_org_id: $org_id} | del(..|select(. == ""))')
-        add_server ${BASE_URL} ${ADMIN_KEY} "$JSON_DATA" > /dev/null
+        JSON_DATA=$(echo "${!DATA}" | jq --arg org_id "${ORG_ID}" 'del(.remote_org_uuid) | . + {remote_org_id: $org_id} | del(..|select(. == ""))')
+        add_server "${BASE_URL}" "${ADMIN_KEY}" "$JSON_DATA" > /dev/null
     done
 }
 
@@ -722,13 +725,13 @@ convert_cron_to_seconds() {
 
     # Match "*/N * * * *" -> every N minutes
     if [[ "$expr" =~ ^\*/([0-9]+)\ \*\ \*\ \*\ \*$ ]]; then
-        echo "$(( ${BASH_REMATCH[1]} * 60 ))"
+        echo "$(( BASH_REMATCH[1] * 60 ))"
         return
     fi
 
     # Match "* */N * * *" -> every N hours
     if [[ "$expr" =~ ^\*\ \*/([0-9]+)\ \*\ \*\ \*$ ]]; then
-        echo "$(( ${BASH_REMATCH[1]} * 3600 ))"
+        echo "$(( BASH_REMATCH[1] * 3600 ))"
         return
     fi
 

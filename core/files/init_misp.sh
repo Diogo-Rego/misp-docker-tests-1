@@ -47,7 +47,7 @@ update_database_tls_config() {
 # safe_sed_i avoids sed -i which creates temp files alongside the target,
 # broken on VirtioFS (Docker Desktop for Mac). Uses mktemp + cat pattern.
 safe_sed_i() {
-    local file="${@: -1}"
+    local file="${!#}"
     local tmp
     tmp="$(mktemp)"
     if sed "${@:1:$(($#-1))}" "$file" > "$tmp" && [[ -s "$tmp" ]]; then
@@ -208,13 +208,15 @@ update_misp_data_files(){
     CORE_COMMIT=${CORE_COMMIT:-${CORE_TAG}}
     if [ -f ${MISP_APP_FILES_PATH}/VERSION ]; then
         FILES_VERSION=$(cat ${MISP_APP_FILES_PATH}/VERSION)
-        echo "... found local files/VERSION:" $FILES_VERSION
+        echo "... found local files/VERSION:" "$FILES_VERSION"
         if [ "$FILES_VERSION" = "${CORE_COMMIT:-$(jq -r '"v\(.major).\(.minor).\(.hotfix)"' /var/www/MISP/VERSION.json)}" ]; then
             echo "... local files/ match distribution version, skipping file sync"
             return 0;
         fi
     fi
-    for DIR in $(ls /var/www/MISP/app/files.dist); do
+    for path in /var/www/MISP/app/files.dist/*; do
+        [[ -e "$path" ]] || continue
+        DIR="${path##*/}"
         if [ "$DIR" = "certs" ] || [ "$DIR" = "img" ] || [ "$DIR" == "taxonomies" ] || [ "$DIR" == "terms" ] || [ "$DIR" == "misp-objects" ] ; then
             echo "... rsync -azh \"/var/www/MISP/app/files.dist/$DIR\" \"/var/www/MISP/app/files/\""
             rsync -azh "/var/www/MISP/app/files.dist/$DIR" "/var/www/MISP/app/files/"

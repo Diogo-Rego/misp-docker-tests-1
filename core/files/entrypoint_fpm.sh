@@ -23,7 +23,7 @@ init_mysql() {
     }
 
     RETRY=100
-    until [ $(isDBup) -eq 0 ] || [ $RETRY -le 0 ] ; do
+    until [ "$(isDBup)" -eq 0 ] || [ $RETRY -le 0 ] ; do
         echo "... waiting for database to come up"
         sleep 5
         RETRY=$(( RETRY - 1))
@@ -33,7 +33,7 @@ init_mysql() {
         exit 1
     fi
 
-    if [ $(isDBinitDone) -eq 0 ]; then
+    if [ "$(isDBinitDone)" -eq 0 ]; then
         echo "... database has already been initialized"
         export DB_ALREADY_INITIALISED=true
     else
@@ -48,6 +48,7 @@ redirect_logs() {
 
 change_php_vars() {
     ESCAPED=$(printf '%s\n' "$REDIS_PASSWORD" | sed -e 's/[\/&]/\\&/g')
+    REDIS_URI=$(echo "$REDIS_HOST" | grep -E '^\w+://' || echo "tcp://$REDIS_HOST")
     for FILE in /etc/php/*/fpm/php.ini
     do
         [[ -e $FILE ]] || break
@@ -65,15 +66,15 @@ change_php_vars() {
         sed -i "s/max_input_time = .*/max_input_time = ${PHP_MAX_INPUT_TIME}/" "$FILE"
         sed -i "s/session.save_handler = .*/session.save_handler = redis/" "$FILE"
         if [[ "$ENABLE_REDIS_EMPTY_PASSWORD" = "true" ]]; then
-            echo "Configure PHP | Setting 'session.save_path = '$(echo $REDIS_HOST | grep -E '^\w+://' || echo tcp://$REDIS_HOST):$REDIS_PORT' (passwordless)"
-            sed -i "s|.*session.save_path = .*|session.save_path = '$(echo $REDIS_HOST | grep -E '^\w+://' || echo tcp://$REDIS_HOST):$REDIS_PORT'|" "$FILE"
+            echo "Configure PHP | Setting 'session.save_path = '${REDIS_URI}:$REDIS_PORT' (passwordless)"
+            sed -i "s|.*session.save_path = .*|session.save_path = '${REDIS_URI}:$REDIS_PORT'|" "$FILE"
         elif [[ -n "$REDIS_PASSWORD" ]]; then
             if [ "$DISABLE_PRINTING_PLAINTEXT_CREDENTIALS" == "true" ]; then
-                echo "Configure PHP | Setting 'session.save_path = '$(echo $REDIS_HOST | grep -E '^\w+://' || echo tcp://$REDIS_HOST):$REDIS_PORT?auth=<hidden>'"
+                echo "Configure PHP | Setting 'session.save_path = '${REDIS_URI}:$REDIS_PORT?auth=<hidden>'"
             else
-                echo "Configure PHP | Setting 'session.save_path = '$(echo $REDIS_HOST | grep -E '^\w+://' || echo tcp://$REDIS_HOST):$REDIS_PORT?auth=${ESCAPED}'"
+                echo "Configure PHP | Setting 'session.save_path = '${REDIS_URI}:$REDIS_PORT?auth=${ESCAPED}'"
             fi
-            sed -i "s|.*session.save_path = .*|session.save_path = '$(echo $REDIS_HOST | grep -E '^\w+://' || echo tcp://$REDIS_HOST):$REDIS_PORT?auth=${ESCAPED}'|" "$FILE"
+            sed -i "s|.*session.save_path = .*|session.save_path = '${REDIS_URI}:$REDIS_PORT?auth=${ESCAPED}'|" "$FILE"
         else
             echo "ERROR: REDIS_PASSWORD is not set but ENABLE_REDIS_EMPTY_PASSWORD is false. Please set REDIS_PASSWORD or enable ENABLE_REDIS_EMPTY_PASSWORD=true for passwordless Redis."
             exit 1

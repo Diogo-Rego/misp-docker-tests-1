@@ -31,13 +31,15 @@ check_env_vars() {
 # Kludgy alternative to using cake Admin getSetting.
 setting_is_set_alt() {
     local setting="$1"
-    local config_json=$(echo '<?php require_once "/var/www/MISP/app/Config/config.php"; echo json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>'|/usr/bin/php)
-    local db_settings_enabled=$(jq -e 'getpath(("MISP.system_setting_db" | split("."))) // false' <<< $config_json)
-    local setting_in_config_file=$(jq -e 'getpath(("'"$setting"'" | split("."))) != null' <<< $config_json)
+    local config_json db_settings_enabled setting_in_config_file
+    config_json=$(echo '<?php require_once "/var/www/MISP/app/Config/config.php"; echo json_encode($config, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>'|/usr/bin/php)
+    db_settings_enabled=$(jq -e 'getpath(("MISP.system_setting_db" | split("."))) // false' <<< "$config_json")
+    setting_in_config_file=$(jq -e 'getpath(("'"$setting"'" | split("."))) != null' <<< "$config_json")
     if $setting_in_config_file; then
         return 0
     elif $db_settings_enabled; then
-        local setting_in_db=$(echo "SELECT EXISTS(SELECT 1 FROM $MYSQL_DATABASE.system_settings WHERE setting = \"${setting}\");" | ${MYSQL_CMD})
+        local setting_in_db
+        setting_in_db=$(echo "SELECT EXISTS(SELECT 1 FROM $MYSQL_DATABASE.system_settings WHERE setting = \"${setting}\");" | ${MYSQL_CMD})
         if [[ $setting_in_db -eq 1 ]]; then
             return 0
         fi
@@ -49,9 +51,10 @@ set_default_settings() {
     local settings_json="$1"
     local description="$2"
 
-    for setting in $(jq -r 'keys[]' <<< $settings_json); do
-        local default_value="$(jq -r '."'"$setting"'"["default_value"]' <<< $settings_json)"
-        local command_args="$(jq -r '."'"$setting"'"["command_args"] // ""' <<< $settings_json)"
+    for setting in $(jq -r 'keys[]' <<< "$settings_json"); do
+        local default_value command_args
+        default_value="$(jq -r '."'"$setting"'"["default_value"]' <<< "$settings_json")"
+        command_args="$(jq -r '."'"$setting"'"["command_args"] // ""' <<< "$settings_json")"
 
         set_safe_default "$setting" "$default_value" "$description" "$command_args"
     done
@@ -60,18 +63,23 @@ set_default_settings() {
 enforce_env_settings() {
     local settings_json="$1"
     local description="$2"
-    for setting in $(jq -r 'keys[]' <<< $settings_json); do
-        local default_value="$(jq -r '."'"$setting"'"["default_value"]' <<< $settings_json)"
-        local command_args="$(jq -r '."'"$setting"'"["command_args"] // ""' <<< $settings_json)"
-        local blank_protection="$(jq -r '."'"$setting"'"["blank_protection"] // false' <<< $settings_json)"
+    for setting in $(jq -r 'keys[]' <<< "$settings_json"); do
+        local default_value command_args blank_protection
+        default_value="$(jq -r '."'"$setting"'"["default_value"]' <<< "$settings_json")"
+        command_args="$(jq -r '."'"$setting"'"["command_args"] // ""' <<< "$settings_json")"
+        blank_protection="$(jq -r '."'"$setting"'"["blank_protection"] // false' <<< "$settings_json")"
         local print_value="$default_value"
-        if [[ "$DISABLE_PRINTING_PLAINTEXT_CREDENTIALS" == "true" ]] && [[ " ${sensitive_settings[@]} " =~ " ${setting} " ]]; then
+        if [[ "$DISABLE_PRINTING_PLAINTEXT_CREDENTIALS" == "true" ]] && [[ " ${sensitive_settings[*]} " == *" ${setting} "* ]]; then
             print_value='<hidden>'
         fi
 
         if [[ "$blank_protection" != "true" || -n "$default_value" ]]; then
             echo "Enforcing $description setting '$setting' to env var or default value '$print_value'..."
-            /var/www/MISP/app/Console/cake Admin setSetting -q $command_args "$setting" "$default_value"
+            local -a extra_args=()
+            if [[ -n "$command_args" ]]; then
+                read -ra extra_args <<< "$command_args"
+            fi
+            /var/www/MISP/app/Console/cake Admin setSetting -q "${extra_args[@]}" "$setting" "$default_value"
         else
             echo "Not enforcing $description setting '$setting' as value is blank..."
         fi
@@ -86,11 +94,15 @@ set_safe_default() {
 
     if ! setting_is_set_alt "$setting"; then
         local print_value="$default_value"
-        if [[ "$DISABLE_PRINTING_PLAINTEXT_CREDENTIALS" == "true" ]] && [[ " ${sensitive_settings[@]} " =~ " ${setting} " ]]; then
+        if [[ "$DISABLE_PRINTING_PLAINTEXT_CREDENTIALS" == "true" ]] && [[ " ${sensitive_settings[*]} " == *" ${setting} "* ]]; then
             print_value='<hidden>'
         fi
         echo "Updating unset $description setting '$setting' to '$print_value'..."
-        /var/www/MISP/app/Console/cake Admin setSetting -q $command_args "$setting" "$default_value"
+        local -a extra_args=()
+        if [[ -n "$command_args" ]]; then
+            read -ra extra_args <<< "$command_args"
+        fi
+        /var/www/MISP/app/Console/cake Admin setSetting -q "${extra_args[@]}" "$setting" "$default_value"
     fi
 }
 
@@ -101,13 +113,15 @@ init_settings() {
 
     if [[ -e "$enforced" ]]; then
         echo "... enforcing env var settings"
-        local settings_json="$(envsubst < $enforced)"
+        local settings_json
+        settings_json="$(envsubst < "$enforced")"
         enforce_env_settings "$settings_json" "$description"
     fi
 
     if [[ -e "$defaults" ]]; then
         echo "... checking for unset default settings"
-        local settings_json="$(cat $defaults)"
+        local settings_json
+        settings_json="$(cat "$defaults")"
         set_default_settings "$settings_json" "$description"
     fi
 }
