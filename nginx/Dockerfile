@@ -1,5 +1,5 @@
 # --- sources stage
-FROM ghcr.io/nginx/nginx-unprivileged:1.31.10-trixie AS sources
+FROM ghcr.io/nginx/nginx-unprivileged:1.31.11-trixie AS sources
 
 ARG CORE_TAG
 ARG CORE_COMMIT
@@ -40,7 +40,7 @@ RUN --mount=type=secret,id=github_token,uid=101 <<-EOF
 EOF
 
 # --- final stage
-FROM ghcr.io/nginx/nginx-unprivileged:1.31.10-trixie
+FROM ghcr.io/nginx/nginx-unprivileged:1.31.11-trixie
 
 # environment
 ENV NGINX_INTERNAL_HTTP_PORT=8080
