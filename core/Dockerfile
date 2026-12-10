@@ -1,7 +1,7 @@
 ARG DOCKER_HUB_PROXY=""
 
 FROM "${DOCKER_HUB_PROXY}composer:2.11.3" AS composer
-FROM ghcr.io/php/pie:1.6.1-bin AS pie
+FROM ghcr.io/php/pie:1.6.3-bin AS pie
 
 # --- php-base
 FROM "${DOCKER_HUB_PROXY}python:3.14-slim-trixie" AS php-base
